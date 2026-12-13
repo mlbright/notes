@@ -1,2 +1,5 @@
 # Backup credentials (production state — travels with the directory, never committed).
 /deploy/backup.env
+
+# The Rust Port as installed by deploy/ship-port.sh (built elsewhere).
+/port/
