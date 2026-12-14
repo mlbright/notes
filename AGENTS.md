@@ -1,18 +1,21 @@
 # A note taking and retrieval system
 
-A Ruby on Rails notes application with companion Android and iOS apps built
-using Turbo Native (Hotwire).
+A self-hosted notes application: one Rust program serving web pages and a JSON
+API from a SQLite database.
 
 ## Architecture
 
+- The app's source is in the `notes-rust` repository (GitHub
+  `mlbright/notes-rs`), usually checked out beside this one. This repository
+  holds the deployment, the backup, the MCP server, the glossary and the
+  decisions
 - Single-instance deployment with role-based access (administrator + regular
   users)
-- Ruby on Rails backend with SQLite database
-- Mobile apps via Turbo Native, sharing the web UI with native navigation
-  wrappers
-- Attachments stored on local disk via Active Storage
-- Deploy to a VPS with systemd, running from the git checkout; Caddy (reverse
-  proxy + automatic TLS) on a separate machine
+- axum, rusqlite, Askama templates, Turbo and Stimulus; SQLite with FTS5 and
+  sqlite-vec
+- Attachments stored on local disk
+- It replaced a Rails app and keeps that app's database formats (ADRs 0004 and
+  0005; tag `rails-final`)
 
 ## Data model
 
@@ -23,7 +26,7 @@ using Turbo Native (Hotwire).
 - **Tag**: name, color; notes have many tags through a join table
 - **NoteVersion**: snapshot of note body + metadata, created on each save
 - **Share**: note_id, user_id, permission (read-write); owner can revoke
-- **Attachment**: file/image/video via Active Storage, belongs to a note
+- **Attachment**: file/image/video on local disk, belongs to a note
 - **Passage**: an excerpt of a note's current content with its Heading Trail,
   recut whenever the note's title or body changes, plus its embedding (see
   CONTEXT.md)
@@ -32,8 +35,8 @@ using Turbo Native (Hotwire).
 
 - Email and password sign-in; new accounts are added by the operator (Google
   sign-in was retired; see ADR 0004)
-- Session-based auth for the web app; token-based auth (with refresh tokens) for
-  Turbo Native clients
+- Session-based auth for the web app; token-based auth (with refresh) for API
+  clients
 - Admin role can manage users and see platform-level settings
 - Users can only access their own notes plus notes explicitly shared with them
 - Adjustable session timeout defaulting to 7 days with sliding expiration
@@ -60,8 +63,8 @@ using Turbo Native (Hotwire).
 ### Attachments
 
 - File, image, and video attachments on notes
-- Stored on local disk via Active Storage
-- Configurable per-file size limit (default 25 MB)
+- Stored on local disk
+- Per-file size limit of 25 MB
 
 ### Search & organization
 
@@ -77,12 +80,10 @@ using Turbo Native (Hotwire).
 - Covers notes the user owns or that are shared with them, archived included,
   never trashed; access is checked on every query
 - Embeddings come from a local model (`bge-small-en-v1.5`, int8) run in-process
-  with ONNX Runtime, installed by `make update` into `web/vendor/models` and
-  ranked with sqlite-vec's `vec_distance_cosine()` (see ADR 0003)
-- Notes are embedded only in Solid Queue jobs, never in a request: ONNX Runtime
-  holds the GVL for the whole of each call. Queries are embedded inline
-- Specs use `StandInEmbedder`; only `spec/models/retrieval/embedder_spec.rb`
-  loads the real model, and it skips itself when the model is not installed
+  with ONNX Runtime and ranked with sqlite-vec's `vec_distance_cosine()` (see
+  ADR 0003)
+- Notes are embedded in the background, never in a request; queries are embedded
+  inline
 
 ### Export
 
@@ -93,7 +94,7 @@ using Turbo Native (Hotwire).
 
 - Complete RESTful JSON API covering all application features (notes CRUD, tags,
   sharing, attachments, search, export)
-- Token-based authentication (same mechanism used by Turbo Native clients)
+- Token-based authentication
 - Versioned endpoints (e.g., /api/v1/) to allow non-breaking evolution
 - Pagination, filtering, and sorting on collection endpoints
 - Consistent error responses with standard HTTP status codes
@@ -103,56 +104,39 @@ using Turbo Native (Hotwire).
 
 ## Development
 
-### Guidelines
-
-- All files (Ruby, JavaScript, YAML, Markdown, etc.) must be formatted according
-  to the dominant community standard for that language (e.g., Standard for Ruby,
-  Prettier for JS, markdownlint for Markdown)
-- Enforce formatting and linting in CI — PRs that fail checks should not be
-  merged
-- Follow Rails conventions (REST resources, fat models/thin controllers,
-  concerns for shared behavior)
+- Changes to the app are made, tested and reviewed in `notes-rust`; its
+  AGENTS.md has the rules
+- Shell scripts pass `make lint` (ShellCheck and shfmt); Markdown follows
+  markdownlint, wrapped at 80 columns
 - Write clear, descriptive commit messages; keep commits focused on a single
   change
-
-### Testing
-
-- Comprehensive test suite covering models, controllers, request specs, and
-  system/integration tests
-- Aim for high coverage on business logic (sharing, permissions, versioning,
-  search)
-- CI pipeline running tests and linting on every push
-- Use factories (FactoryBot) over fixtures for test data
-
-### Project structure
-
-- Keep the Rails app and the Turbo Native mobile apps in their own separate
-  directories
-- Use Solid Queue for any background jobs (e.g., permanent trash deletion)
+- Both repositories are public: never commit real notes, secrets, host names or
+  addresses
+- Use the terms in CONTEXT.md. Record decisions that are hard to reverse in
+  `docs/adr/`
 
 ## Deployment
 
-- Target: VPS (Ubuntu/Debian)
-- Production runs directly from the git checkout; all production state (SQLite
-  databases, Active Storage files, secrets) lives inside the repo directory and
-  migrates with it
-- systemd units (Puma web service + S3 backup timer) are generated from
-  templates in `deploy/` by `make install` and are the only artifacts outside
-  the repo; the app runs as the operator's user with Solid Queue in-process
-- The Rust Port (ADR 0004) can serve the same checkout instead:
-  `notes-port.service` (`make install-port`) conflicts with `notes-web`, and
-  `make switch-to-port` / `make switch-to-rails` change over (see
-  `deploy/DEPLOYMENT.md`)
-- Caddy runs on a separate machine as reverse proxy with automatic TLS, reaching
-  Thruster over Tailscale; Thruster and Puma both listen on all interfaces
+- Production is one ARM machine running from a checkout of this repository in
+  the operator's home directory; all Production State (database, attachments,
+  secrets) lives inside it, gitignored, and moves with it
+- `make ship HOST=...` on the build machine cross-compiles `notes-rust`,
+  installs it in `port/` there and restarts the service. Nothing is built on the
+  production machine
+- systemd units (the app and the S3 backup timer) are generated from templates
+  in `deploy/` and are the only artifacts outside the checkout; the app runs as
+  the operator's user
+- Caddy runs on the same machine as reverse proxy with automatic TLS; the app
+  listens on loopback only
 - Backups: a systemd timer incrementally syncs the whole checkout (minus
-  Ephemeral Files, with SQLite snapshots in place of live databases) to a
+  Ephemeral Files, with a SQLite snapshot in place of the live database) to a
   versioned S3 mirror every hour; `deploy/restore-s3.sh` restores it (see
-  ADR 0002)
+  ADR 0002). Only the production machine may run it
+- See `deploy/DEPLOYMENT.md`
 
 ## Aesthetics
 
 - Simplicity is the primary design principle
 - Take inspiration from Google Keep: card-based layout, minimal chrome, fast
   interactions
-- Responsive design that works well in Turbo Native mobile shells
+- Responsive design that works well on phones

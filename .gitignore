@@ -1,5 +1,11 @@
-# Backup credentials (production state — travels with the directory, never committed).
+# Production State: travels with the directory, never committed.
+/storage/
+/.env
 /deploy/backup.env
 
-# The Rust Port as installed by deploy/ship-port.sh (built elsewhere).
+# The installed program and the files it loads (deploy/ship-port.sh).
 /port/
+
+# What the Rails app left behind where it used to run: its databases, notes
+# and secrets were ignored by web/.gitignore, which is gone.
+/web/
