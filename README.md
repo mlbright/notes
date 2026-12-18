@@ -4,9 +4,14 @@ A self-hosted note-taking application inspired by Google Keep, with a JSON API
 and an MCP server for AI agents. It is one small Rust program with a SQLite
 database.
 
-The app's source is in [notes-rust](https://github.com/mlbright/notes-rs). This
-repository holds its deployment and backup, the design decisions, and the MCP
-server.
+**The app continues in [notes-rs](https://github.com/mlbright/notes-rs)**,
+which took this repository's deployment, glossary and design decisions when it
+was forked from it
+([ADR 0006](https://github.com/mlbright/notes-rs/blob/main/docs/adr/0006-notes-rs-is-forked-from-notes-and-carries-its-deployment.md)).
+The copies here stay as they were at the fork: deploy and change the app from
+notes-rs. The Rails app is at the tag
+[`rails-final`](https://github.com/mlbright/notes/tree/rails-final), for anyone
+who wants it.
 
 ## Features
 
